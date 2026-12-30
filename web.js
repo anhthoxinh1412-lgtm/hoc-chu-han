@@ -76,12 +76,17 @@
   /* ---------- Gemini ---------- */
   const MODELS = ['gemini-flash-latest', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
   const b64 = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = no; r.readAsDataURL(b); });
+  const GAPI = 'https://generativelanguage.googleapis.com/v1beta/models';
+  // gọi có giới hạn thời gian, tính cả lúc đọc nội dung trả về
+  async function call(url, o, ms) { const c = new AbortController(), t = setTimeout(() => c.abort(), ms); try { const r = await fetch(url, { ...o, signal: c.signal }); return { status: r.status, ok: r.ok, body: await r.json().catch(e => { if (c.signal.aborted) throw e; return {}; }) }; } catch { throw { code: c.signal.aborted ? 'timeout' : 'unavailable' }; } finally { clearTimeout(t); } }
+  // thử mã bằng cách xin danh sách mô hình: nhanh, không tốn lượt
+  async function tryKey(key) { const r = await call(GAPI + '?pageSize=1', { headers: { 'x-goog-api-key': key } }, 15000); if (!r.ok) throw { code: r.status === 429 ? 'rate_limited' : [400, 401, 403].includes(r.status) ? 'not_granted' : 'unavailable', http: r.status, msg: r.body.error?.message }; }
   async function gemini(prompt, { images = [], json, key = get(GEM) } = {}) {
     const parts = [{ text: prompt }]; for (const i of images) parts.push({ inline_data: { mime_type: i.type || 'image/jpeg', data: await b64(i) } });
     let err = { code: 'unavailable' };
     for (const m of MODELS) {
-      let r; try { r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify({ contents: [{ role: 'user', parts }], ...(json && { generationConfig: { responseMimeType: 'application/json' } }) }) }); } catch { throw { code: 'unavailable' }; }
-      const o = await r.json().catch(() => ({}));
+      let r; try { r = await call(`${GAPI}/${m}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify({ contents: [{ role: 'user', parts }], ...(json && { generationConfig: { responseMimeType: 'application/json' } }) }) }, 60000); } catch (e) { if (e.code !== 'timeout') throw e; err = e; continue; }
+      const o = r.body;
       if (r.ok) { const t = (o.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join(''); if (t) return t; err = { code: 'empty' }; continue; }
       if (r.status === 401 || r.status === 403 || /API.key/i.test(o.error?.message || '')) throw { code: 'not_granted' };
       err = { code: r.status === 429 ? 'rate_limited' : 'unavailable' };
@@ -110,7 +115,7 @@
     if (a === 'ghoff') { set(TOK, ''); set(GID, ''); return location.reload(); } if (a === 'gmoff') { set(GEM, ''); return location.reload(); }
     if (a === 'gh') { const k = v('#gh-k'); if (!k) return say('Hãy dán mã trước.'); b.disabled = true; set(TOK, k); set(GID, ''); await sync(); if (last && !bad && /^Đã/.test(status)) location.reload(); else { set(TOK, ''); b.disabled = false; } }
     if (a === 'gm') { const st = document.querySelector('#gm-st'), k = v('#gm-k'); if (!k) return st.textContent = 'Hãy dán mã trước.'; b.disabled = true; st.textContent = 'Đang thử mã…';
-      try { await gemini('Trả lời đúng một chữ: OK', { key: k }); set(GEM, k); location.reload(); } catch (x) { if (x.code === 'rate_limited') { set(GEM, k); return location.reload(); } b.disabled = false; st.textContent = x.code === 'not_granted' ? 'Mã này chưa dùng được. Mã mới tạo có thể cần chờ một phút, hãy thử lại.' : 'Chưa gọi được Gemini. Hãy kiểm tra mạng rồi thử lại.'; } }
+      try { await tryKey(k); set(GEM, k); location.reload(); } catch (x) { if (x.code === 'rate_limited') { set(GEM, k); return location.reload(); } b.disabled = false; st.textContent = x.code === 'not_granted' ? `Google chưa nhận mã này. Mã mới tạo có thể cần chờ một phút, hãy thử lại. (Lỗi ${x.http}: ${x.msg || 'không rõ'})` : x.code === 'timeout' ? 'Google không trả lời sau 15 giây. Hãy bấm thử lại, hoặc tắt VPN và tiện ích chặn quảng cáo rồi thử.' : x.http ? `Google đang trục trặc (lỗi ${x.http}), hãy thử lại sau.` : 'Không kết nối được tới Google. Hãy kiểm tra mạng, VPN hoặc tiện ích chặn quảng cáo.'; } }
   });
   window.WEB = { views, after(t) { if (!bad && !get(TOK)) banner(t === 'cai-dat' ? '' : 'Tiến độ đang chỉ lưu trên máy này. Vào <a href="#cai-dat">Cài đặt</a> để dùng chung laptop và tablet.'); } };
 

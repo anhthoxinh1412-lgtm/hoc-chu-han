@@ -153,7 +153,7 @@ Mỗi cách dùng có đúng 2 câu mẫu khác tình huống (khẳng định, 
   }
   return n;
 }
-const aiErr = e => e?.code === 'not_granted' ? 'Mã Gemini chưa dùng được, hãy vào Cài đặt dán lại.' : e?.code === 'rate_limited' ? 'Đã hết lượt dùng Gemini lúc này, hãy thử lại sau.' : 'Gemini chưa trả lời được, hãy bấm thử lại.';
+const aiErr = e => e?.code === 'not_granted' ? 'Mã Gemini chưa dùng được, hãy vào Cài đặt dán lại.' : e?.code === 'rate_limited' ? 'Đã hết lượt dùng Gemini lúc này, hãy thử lại sau.' : e?.code === 'timeout' ? 'Chờ quá lâu mà chưa có trả lời, hãy bấm thử lại.' : 'Gemini chưa trả lời được, hãy bấm thử lại.';
 const lacking = () => words().filter(w => !usesOf(w).length);
 let making = false;
 async function makeAll() {
